@@ -11,10 +11,6 @@ export type IpcChannel =
   'ping'
   | 'app-version'
   | 'app-exit'
-  // 依赖检查通道
-  | 'check-dependencies'
-  | 'install-dependency'
-  | 'dependency-install-progress'
   // 文件操作通道
   | 'select-file'
   | 'read-file'
@@ -24,12 +20,13 @@ export type IpcChannel =
   // 文档处理通道
   | 'process-document'
   | 'get-document-preview'
-  // Claude CLI 通道
-  | 'claude-start-session'
-  | 'claude-send-message'
-  | 'claude-end-session'
-  | 'claude-stream-response'
-  | 'claude-stream-error';
+  | 'execute-command'
+  // AI 服务通道
+  | 'ai-configure'
+  | 'ai-get-config'
+  | 'ai-send-message'
+  | 'ai-stream-response'
+  | 'ai-stream-error';
 
 /** 响应状态 */
 export type ResponseStatus = 'success' | 'error';
@@ -38,34 +35,6 @@ export type ResponseStatus = 'success' | 'error';
 export interface IpcResponse<T = void> {
   status: ResponseStatus;
   data?: T;
-  error?: string;
-}
-
-// ==================== 依赖检查类型 ====================
-
-/** 依赖类型 */
-export type DependencyType = 'nodejs' | 'claude-native' | 'claude-npm' | 'claude-path';
-
-/** 依赖状态 */
-export interface DependencyStatus {
-  type: DependencyType;
-  installed: boolean;
-  version?: string;
-  path?: string;
-}
-
-/** 所有依赖状态 */
-export interface AllDependenciesStatus {
-  nodejs: DependencyStatus;
-  claude: DependencyStatus;
-  canProceed: boolean;
-}
-
-/** 安装进度 */
-export interface InstallProgress {
-  stage: 'downloading' | 'installing' | 'verifying' | 'complete' | 'error';
-  percent: number;
-  message: string;
   error?: string;
 }
 
@@ -125,21 +94,6 @@ export interface ProcessResult {
   error?: string;
 }
 
-// ==================== Claude CLI 类型 ====================
-
-/** Claude 会话配置 */
-export interface ClaudeSessionConfig {
-  documentContext?: string;
-  workspacePath?: string;
-}
-
-/** Claude 消息 */
-export interface ClaudeMessage {
-  role: 'user' | 'assistant';
-  content: string;
-  timestamp: number;
-}
-
 /** 流式响应数据 */
 export interface StreamChunk {
   chunk: string;
@@ -158,9 +112,9 @@ export type IpcInvokeEvent = {
 
 /** 主进程发送给渲染进程的事件 (Send) */
 export type IpcSendEvent =
-  | { channel: 'dependency-install-progress'; data: InstallProgress }
-  | { channel: 'claude-stream-response'; data: StreamChunk }
-  | { channel: 'claude-stream-error'; data: { error: string } };
+  | { channel: 'ai-stream-response'; data: { content: string; done: boolean } }
+  | { channel: 'ai-stream-error'; data: { error: string } }
+  | { channel: 'command-result'; data: { success: boolean; data?: unknown; message?: string; error?: string } };
 
 // ==================== API 类型 ====================
 
@@ -171,28 +125,32 @@ export interface ElectronAPI {
   getAppVersion: () => Promise<string>;
   exitApp: () => Promise<void>;
 
-  // 依赖检查方法
-  checkDependencies: () => Promise<IpcResponse<AllDependenciesStatus>>;
-  installDependency: (type: DependencyType) => Promise<IpcResponse<void>>;
+  // 文件操作方法 (已通过 unwrapIpcResponse 解包)
+  selectFile: (options?: FileSelectOptions) => Promise<FileInfo | FileInfo[] | null>;
+  readFile: (filePath: string) => Promise<Buffer>;
+  saveFile: (content: string, fileName?: string) => Promise<string>;
+  openFileExternal: (filePath: string) => Promise<void>;
+  getWorkspacePath: () => Promise<string>;
 
-  // 文件操作方法
-  selectFile: (options?: FileSelectOptions) => Promise<IpcResponse<FileInfo | FileInfo[] | null>>;
-  readFile: (filePath: string) => Promise<IpcResponse<Buffer>>;
-  saveFile: (content: string, fileName?: string) => Promise<IpcResponse<string>>;
-  openFileExternal: (filePath: string) => Promise<IpcResponse<void>>;
-  getWorkspacePath: () => Promise<IpcResponse<string>>;
+  // 文档处理方法 (已通过 unwrapIpcResponse 解包)
+  processDocument: (filePath: string, options: ProcessOptions) => Promise<ProcessResult>;
+  getDocumentPreview: (filePath: string) => Promise<DocumentData>;
 
-  // 文档处理方法
-  processDocument: (filePath: string, options: ProcessOptions) => Promise<IpcResponse<ProcessResult>>;
-  getDocumentPreview: (filePath: string) => Promise<IpcResponse<DocumentData>>;
+  // AI 服务方法 (已通过 unwrapIpcResponse 解包)
+  configureAI: (config: { provider: string; apiKey: string; baseURL?: string; model?: string }) => Promise<void>;
+  getAIConfig: () => Promise<{ provider: string; model?: string } | null>;
+  sendAIMessage: (messages: Array<{ role: string; content: string }>, documentContext?: string) => Promise<void>;
 
-  // Claude CLI 方法
-  startClaudeSession: (config: ClaudeSessionConfig) => Promise<IpcResponse<void>>;
-  sendClaudeMessage: (message: string) => Promise<IpcResponse<void>>;
-  endClaudeSession: () => Promise<IpcResponse<void>>;
+  // 命令执行方法 (已通过 unwrapIpcResponse 解包)
+  executeCommand: (filePath: string, command: { action: string; params?: Record<string, unknown> }) => Promise<{
+    success: boolean;
+    data?: unknown;
+    message?: string;
+    error?: string;
+  }>;
 
   // 事件监听器
-  onDependencyInstallProgress: (callback: (progress: InstallProgress) => void) => () => void;
-  onClaudeStreamResponse: (callback: (chunk: StreamChunk) => void) => () => void;
-  onClaudeStreamError: (callback: (error: string) => void) => () => void;
+  onAIStreamResponse: (callback: (chunk: { content: string; done: boolean }) => void) => () => void;
+  onAIStreamError: (callback: (error: string) => void) => () => void;
+  onCommandResult: (callback: (result: { success: boolean; data?: unknown; message?: string; error?: string }) => void) => () => void;
 }

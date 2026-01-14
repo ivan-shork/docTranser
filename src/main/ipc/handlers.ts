@@ -16,8 +16,9 @@ import type {
 import type { IpcResponse } from '../../shared/types/ipc';
 import type { IpcResponseData } from './types';
 import { APP_VERSION, WORKSPACE_DIR, WORKSPACE_DIRS } from '../../shared/constants';
-import { DependencyChecker } from '../services/DependencyChecker';
 import { DocumentProcessor } from '../services/DocumentProcessor';
+import { configureAI, getConfig, sendChatMessage } from '../services/AIService';
+import type { AIServiceConfig } from '../../shared/types/ai';
 
 // ==================== 辅助函数 ====================
 
@@ -100,23 +101,6 @@ const appVersionHandler: IpcHandler<'app-version'> = wrapHandler(async () => {
  */
 const appExitHandler: IpcHandler<'app-exit'> = wrapHandler(async () => {
   app.quit();
-  return undefined as void;
-});
-
-// ==================== 依赖检查通道处理器 ====================
-
-/**
- * 检查依赖状态
- */
-const checkDependenciesHandler: IpcHandler<'check-dependencies'> = wrapHandler(async () => {
-  return await DependencyChecker.checkAllDependencies();
-});
-
-/**
- * 安装依赖
- */
-const installDependencyHandler: IpcHandler<'install-dependency'> = wrapHandler(async (_event, params) => {
-  await DependencyChecker.installDependency(params.type);
   return undefined as void;
 });
 
@@ -232,30 +216,49 @@ const getDocumentPreviewHandler: IpcHandler<'get-document-preview'> = wrapHandle
   return await DocumentProcessor.getDocumentPreview(params.filePath);
 });
 
-// ==================== Claude CLI 通道处理器 ====================
+/**
+ * 执行文档命令
+ */
+const executeCommandHandler: IpcHandler<'execute-command'> = wrapHandler(async (_event, params) => {
+  return await DocumentProcessor.executeCommand(params.filePath, params.command);
+});
+
+// ==================== AI 服务通道处理器 ====================
 
 /**
- * 启动 Claude 会话
- * 注意: 这里是占位实现，实际实现将在 ClaudeService 服务中完成
+ * 配置 AI 服务
  */
-const startClaudeSessionHandler: IpcHandler<'claude-start-session'> = wrapHandler(async () => {
-  throw new Error('Claude 会话功能尚未实现 - 将在 ClaudeService 服务中实现');
+const configureAIHandler: IpcHandler<'ai-configure'> = wrapHandler(async (_event, params) => {
+  const config: AIServiceConfig = {
+    provider: params.config.provider,
+    apiKey: params.config.apiKey,
+    baseURL: params.config.baseURL,
+    model: params.config.model,
+  };
+  configureAI(config);
+  return undefined as void;
 });
 
 /**
- * 发送 Claude 消息
- * 注意: 这里是占位实现，实际实现将在 ClaudeService 服务中完成
+ * 获取 AI 配置
  */
-const sendClaudeMessageHandler: IpcHandler<'claude-send-message'> = wrapHandler(async () => {
-  throw new Error('Claude 消息发送功能尚未实现 - 将在 ClaudeService 服务中实现');
+const getAIConfigHandler: IpcHandler<'ai-get-config'> = wrapHandler(async () => {
+  const config = getConfig();
+  if (!config) {
+    return null;
+  }
+  return {
+    provider: config.provider,
+    model: config.model,
+  };
 });
 
 /**
- * 结束 Claude 会话
- * 注意: 这里是占位实现，实际实现将在 ClaudeService 服务中完成
+ * 发送 AI 消息
  */
-const endClaudeSessionHandler: IpcHandler<'claude-end-session'> = wrapHandler(async () => {
-  throw new Error('Claude 会话结束功能尚未实现 - 将在 ClaudeService 服务中实现');
+const sendAIMessageHandler: IpcHandler<'ai-send-message'> = wrapHandler(async (_event, params) => {
+  await sendChatMessage(params.messages, params.documentContext);
+  return undefined as void;
 });
 
 // ==================== 处理器注册表 ====================
@@ -268,9 +271,6 @@ export const IPC_HANDLERS: IpcHandlerRegistry = {
   ping: pingHandler,
   'app-version': appVersionHandler,
   'app-exit': appExitHandler,
-  // 依赖检查通道
-  'check-dependencies': checkDependenciesHandler,
-  'install-dependency': installDependencyHandler,
   // 文件操作通道
   'select-file': selectFileHandler,
   'read-file': readFileHandler,
@@ -280,10 +280,11 @@ export const IPC_HANDLERS: IpcHandlerRegistry = {
   // 文档处理通道
   'process-document': processDocumentHandler,
   'get-document-preview': getDocumentPreviewHandler,
-  // Claude CLI 通道
-  'claude-start-session': startClaudeSessionHandler,
-  'claude-send-message': sendClaudeMessageHandler,
-  'claude-end-session': endClaudeSessionHandler,
+  'execute-command': executeCommandHandler,
+  // AI 服务通道
+  'ai-configure': configureAIHandler,
+  'ai-get-config': getAIConfigHandler,
+  'ai-send-message': sendAIMessageHandler,
 };
 
 /**

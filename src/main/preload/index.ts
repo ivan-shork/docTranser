@@ -54,10 +54,6 @@ const electronAPI: ElectronAPI = {
   getAppVersion: () => unwrapIpcResponse(ipcRenderer.invoke('app-version')),
   exitApp: () => unwrapIpcResponse(ipcRenderer.invoke('app-exit')),
 
-  // ==================== 依赖检查方法 ====================
-  checkDependencies: () => unwrapIpcResponse(ipcRenderer.invoke('check-dependencies')),
-  installDependency: (type) => unwrapIpcResponse(ipcRenderer.invoke('install-dependency', { type })),
-
   // ==================== 文件操作方法 ====================
   selectFile: (options) => unwrapIpcResponse(ipcRenderer.invoke('select-file', { options })),
   readFile: (filePath) => unwrapIpcResponse(ipcRenderer.invoke('read-file', { filePath })),
@@ -69,25 +65,32 @@ const electronAPI: ElectronAPI = {
   processDocument: (filePath, options) =>
     unwrapIpcResponse(ipcRenderer.invoke('process-document', { filePath, options })),
   getDocumentPreview: (filePath) => unwrapIpcResponse(ipcRenderer.invoke('get-document-preview', { filePath })),
+  executeCommand: (filePath, command) =>
+    unwrapIpcResponse(ipcRenderer.invoke('execute-command', { filePath, command })),
 
-  // ==================== Claude CLI 方法 ====================
-  startClaudeSession: (config) => unwrapIpcResponse(ipcRenderer.invoke('claude-start-session', { config })),
-  sendClaudeMessage: (message) => unwrapIpcResponse(ipcRenderer.invoke('claude-send-message', { message })),
-  endClaudeSession: () => unwrapIpcResponse(ipcRenderer.invoke('claude-end-session')),
+  // ==================== AI 服务方法 ====================
+  configureAI: (config) => unwrapIpcResponse(ipcRenderer.invoke('ai-configure', { config })),
+  getAIConfig: () => unwrapIpcResponse(ipcRenderer.invoke('ai-get-config')),
+  sendAIMessage: (messages, documentContext) =>
+    unwrapIpcResponse(ipcRenderer.invoke('ai-send-message', { messages, documentContext })),
 
   // ==================== 事件监听器 ====================
-  onDependencyInstallProgress: (callback) => {
-    const { subscribe } = createEventListener('dependency-install-progress');
+  onAIStreamResponse: (callback) => {
+    const { subscribe } = createEventListener('ai-stream-response');
     return subscribe(callback as (data: unknown) => void);
   },
 
-  onClaudeStreamResponse: (callback) => {
-    const { subscribe } = createEventListener('claude-stream-response');
-    return subscribe(callback as (data: unknown) => void);
+  onAIStreamError: (callback) => {
+    const { subscribe } = createEventListener('ai-stream-error');
+    // 错误数据格式是 { error: string }，需要提取 error 字段
+    return subscribe((data: unknown) => {
+      const errorData = data as { error: string };
+      callback(errorData.error);
+    });
   },
 
-  onClaudeStreamError: (callback) => {
-    const { subscribe } = createEventListener('claude-stream-error');
+  onCommandResult: (callback) => {
+    const { subscribe } = createEventListener('command-result');
     return subscribe(callback as (data: unknown) => void);
   },
 };

@@ -29,17 +29,8 @@ export function FileUpload({ onFileSelected, onError }: FileUploadProps) {
     setFileName(name);
 
     try {
-      const response = await window.electronAPI.getDocumentPreview(filePath);
-
-      if (response.status === 'error') {
-        throw new Error(response.error || '文件读取失败');
-      }
-
-      if (!response.data) {
-        throw new Error('未收到文件数据');
-      }
-
-      onFileSelected(response.data);
+      const documentData = await window.electronAPI.getDocumentPreview(filePath);
+      onFileSelected(documentData);
     } catch (error) {
       const message = error instanceof Error ? error.message : '文件处理失败';
       onError?.(message);
@@ -106,15 +97,11 @@ export function FileUpload({ onFileSelected, onError }: FileUploadProps) {
         ],
       });
 
-      if (result.status === 'error') {
-        throw new Error(result.error || '文件选择失败');
-      }
-
-      if (!result.data) {
+      if (!result) {
         return; // 用户取消了选择
       }
 
-      const file = result.data as { name: string; path: string };
+      const file = result as { name: string; path: string };
       await handleFile(file.path, file.name);
     } catch (error) {
       const message = error instanceof Error ? error.message : '文件选择失败';
